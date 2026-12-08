@@ -15,7 +15,7 @@ Build microservices that stay correct when agents plan, fan out, retry, and re-p
 ## The talk, in one picture
 
 ```mermaid
-flowchart LR
+flowchart TB
     U["User goal"] --> A["Agent runtime"]
     A --> G["Tool gateway<br/>Identity, schemas, budgets"]
     G --> C["Capability API<br/>Stable operationId, explicit outcomes"]
