@@ -1,0 +1,15 @@
+{
+  "name": "ai-agentic-microservices",
+  "version": "1.0.0",
+  "private": true,
+  "description": "DreamMart teaching companion for Architecting Microservices for Agentic AI Integration",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "demo": "node examples/dreammart.mjs",
+    "test": "node --test",
+    "check": "node scripts/check-docs.mjs"
+  },
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/rohitbhardwaj/AIAgenticMicroservices.git" }
+}

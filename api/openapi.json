@@ -1,0 +1,754 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "DreamMart Agent-facing Inventory API",
+    "version": "1.0.0",
+    "description": "Educational contract sketch. No HTTP server is included. Tenant identity is derived from verified credentials. Successful writes record their idempotency key, original response, inventory change, and outbox event in one local transaction.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://api.example.invalid",
+      "description": "Documentation placeholder only; no hosted API."
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Inventory",
+      "description": "Authorized, idempotent inventory capabilities."
+    }
+  ],
+  "paths": {
+    "/v1/reservations": {
+      "post": {
+        "tags": [
+          "Inventory"
+        ],
+        "operationId": "reserveInventoryForCart",
+        "summary": "Reserve inventory for an authorized cart",
+        "description": "Requires inventory:reserve permission. Matching retries return the original 201 body and Location. Changed business inputs under the same tenant/operation/key return 409. Key retention is unbounded in this teaching contract; define retention before production. Current state is available through the status operation.",
+        "x-required-permission": "inventory:reserve",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "Stable for one business intent; scoped by verified tenant and operation.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "\\S"
+            },
+            "example": "reserve-cart-101-v1"
+          },
+          {
+            "$ref": "#/components/parameters/AgentRunId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReservationRequest"
+              },
+              "example": {
+                "cartId": "cart-101",
+                "sku": "SHOE-RED",
+                "quantity": 1
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Reservation created, or original result replayed for the same intent.",
+            "headers": {
+              "Location": {
+                "required": true,
+                "description": "Relative URL for current status under the same authenticated tenant.",
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                },
+                "example": "/v1/reservations/res-1"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "example": {
+                  "data": {
+                    "reservationId": "res-1",
+                    "status": "HELD",
+                    "paymentOutcome": "PENDING",
+                    "nextAction": "AUTHORIZE_PAYMENT"
+                  },
+                  "error": null,
+                  "meta": {
+                    "agentRunId": "run-101",
+                    "schemaVersion": "inventory.v1"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON or required header missing; no mutation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "MALFORMED_REQUEST",
+                    "status": 400,
+                    "retryable": false,
+                    "nextAction": "FIX_INPUT",
+                    "detail": "See the documented recovery action."
+                  },
+                  "meta": {
+                    "agentRunId": "run-101",
+                    "schemaVersion": "inventory.v1"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "UNAUTHENTICATED",
+                    "status": 401,
+                    "retryable": false,
+                    "nextAction": "AUTHENTICATE",
+                    "detail": "See the documented recovery action."
+                  },
+                  "meta": {
+                    "agentRunId": "run-101",
+                    "schemaVersion": "inventory.v1"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Required permission is absent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "status": 403,
+                    "retryable": false,
+                    "nextAction": "ESCALATE",
+                    "detail": "See the documented recovery action."
+                  },
+                  "meta": {
+                    "agentRunId": "run-101",
+                    "schemaVersion": "inventory.v1"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Changed intent under an existing key, or insufficient stock. Neither is automatically retryable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "examples": {
+                  "changedIntent": {
+                    "value": {
+                      "data": null,
+                      "error": {
+                        "code": "IDEMPOTENCY_CONFLICT",
+                        "status": 409,
+                        "retryable": false,
+                        "nextAction": "REVIEW_INTENT",
+                        "detail": "See the documented recovery action."
+                      },
+                      "meta": {
+                        "agentRunId": "run-101",
+                        "schemaVersion": "inventory.v1"
+                      }
+                    }
+                  },
+                  "outOfStock": {
+                    "value": {
+                      "data": null,
+                      "error": {
+                        "code": "OUT_OF_STOCK",
+                        "status": 409,
+                        "retryable": false,
+                        "nextAction": "SHOW_ALTERNATIVES",
+                        "detail": "See the documented recovery action."
+                      },
+                      "meta": {
+                        "agentRunId": "run-101",
+                        "schemaVersion": "inventory.v1"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid business fields or unknown SKU; no mutation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "INVALID_INPUT",
+                    "status": 422,
+                    "retryable": false,
+                    "nextAction": "FIX_INPUT",
+                    "detail": "See the documented recovery action."
+                  },
+                  "meta": {
+                    "agentRunId": "run-101",
+                    "schemaVersion": "inventory.v1"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rejected before execution. Honor Retry-After and the remaining run budget.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; admission was rejected before any mutation.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "RATE_LIMITED",
+                    "status": 429,
+                    "retryable": true,
+                    "nextAction": "RETRY_LATER",
+                    "detail": "See the documented recovery action."
+                  },
+                  "meta": {
+                    "agentRunId": "run-101",
+                    "schemaVersion": "inventory.v1"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Rejected before execution due to unavailable capacity.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; admission was rejected before any mutation.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "TEMPORARILY_UNAVAILABLE",
+                    "status": 503,
+                    "retryable": true,
+                    "nextAction": "RETRY_LATER",
+                    "detail": "See the documented recovery action."
+                  },
+                  "meta": {
+                    "agentRunId": "run-101",
+                    "schemaVersion": "inventory.v1"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/reservations/{reservationId}": {
+      "get": {
+        "tags": [
+          "Inventory"
+        ],
+        "operationId": "getInventoryReservationStatus",
+        "summary": "Read the current state of an owned reservation",
+        "description": "Requires inventory:read permission and tenant ownership. Returns 404 for unknown or inaccessible reservations. This operation does not mutate state.",
+        "x-required-permission": "inventory:read",
+        "parameters": [
+          {
+            "name": "reservationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "\\S"
+            },
+            "example": "res-1"
+          },
+          {
+            "$ref": "#/components/parameters/AgentRunId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current reservation and payment-resolution state. A suggested next action grants no additional permission.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessEnvelope"
+                },
+                "example": {
+                  "data": {
+                    "reservationId": "res-1",
+                    "status": "HELD",
+                    "paymentOutcome": "PENDING",
+                    "nextAction": "AUTHORIZE_PAYMENT"
+                  },
+                  "error": null,
+                  "meta": {
+                    "agentRunId": "run-101",
+                    "schemaVersion": "inventory.v1"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON or required header missing; no mutation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "MALFORMED_REQUEST",
+                    "status": 400,
+                    "retryable": false,
+                    "nextAction": "FIX_INPUT",
+                    "detail": "See the documented recovery action."
+                  },
+                  "meta": {
+                    "agentRunId": "run-101",
+                    "schemaVersion": "inventory.v1"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "UNAUTHENTICATED",
+                    "status": 401,
+                    "retryable": false,
+                    "nextAction": "AUTHENTICATE",
+                    "detail": "See the documented recovery action."
+                  },
+                  "meta": {
+                    "agentRunId": "run-101",
+                    "schemaVersion": "inventory.v1"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Required permission is absent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "FORBIDDEN",
+                    "status": 403,
+                    "retryable": false,
+                    "nextAction": "ESCALATE",
+                    "detail": "See the documented recovery action."
+                  },
+                  "meta": {
+                    "agentRunId": "run-101",
+                    "schemaVersion": "inventory.v1"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No reservation accessible under the authenticated tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "NOT_FOUND",
+                    "status": 404,
+                    "retryable": false,
+                    "nextAction": "REVIEW_INTENT",
+                    "detail": "See the documented recovery action."
+                  },
+                  "meta": {
+                    "agentRunId": "run-101",
+                    "schemaVersion": "inventory.v1"
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rejected before execution. Honor Retry-After and the remaining run budget.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; admission was rejected before any mutation.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "RATE_LIMITED",
+                    "status": 429,
+                    "retryable": true,
+                    "nextAction": "RETRY_LATER",
+                    "detail": "See the documented recovery action."
+                  },
+                  "meta": {
+                    "agentRunId": "run-101",
+                    "schemaVersion": "inventory.v1"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Rejected before execution due to unavailable capacity.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait; admission was rejected before any mutation.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                },
+                "example": {
+                  "data": null,
+                  "error": {
+                    "code": "TEMPORARILY_UNAVAILABLE",
+                    "status": 503,
+                    "retryable": true,
+                    "nextAction": "RETRY_LATER",
+                    "detail": "See the documented recovery action."
+                  },
+                  "meta": {
+                    "agentRunId": "run-101",
+                    "schemaVersion": "inventory.v1"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Validate issuer, audience, expiry, permissions, and tenant at the service boundary."
+      }
+    },
+    "parameters": {
+      "AgentRunId": {
+        "name": "X-Agent-Run-Id",
+        "in": "header",
+        "required": true,
+        "description": "Correlation only. Does not establish identity or authority.",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "\\S"
+        },
+        "example": "run-101"
+      }
+    },
+    "schemas": {
+      "ReservationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "cartId",
+          "sku",
+          "quantity"
+        ],
+        "properties": {
+          "cartId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "\\S"
+          },
+          "sku": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "\\S"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        }
+      },
+      "Meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "agentRunId",
+          "schemaVersion"
+        ],
+        "properties": {
+          "agentRunId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "\\S"
+          },
+          "schemaVersion": {
+            "type": "string",
+            "const": "inventory.v1"
+          }
+        }
+      },
+      "Reservation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reservationId",
+          "status",
+          "paymentOutcome",
+          "nextAction"
+        ],
+        "properties": {
+          "reservationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "\\S"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "HELD",
+              "CONFIRMED",
+              "RELEASED"
+            ]
+          },
+          "paymentOutcome": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "UNKNOWN",
+              "AUTHORIZED",
+              "DECLINED"
+            ]
+          },
+          "nextAction": {
+            "type": "string",
+            "enum": [
+              "AUTHORIZE_PAYMENT",
+              "CHECK_PAYMENT_STATUS",
+              "STOP",
+              "SHOW_ALTERNATIVES"
+            ]
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "status",
+          "retryable",
+          "nextAction",
+          "detail"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "MALFORMED_REQUEST",
+              "UNAUTHENTICATED",
+              "FORBIDDEN",
+              "NOT_FOUND",
+              "IDEMPOTENCY_CONFLICT",
+              "OUT_OF_STOCK",
+              "INVALID_INPUT",
+              "UNKNOWN_SKU",
+              "RATE_LIMITED",
+              "TEMPORARILY_UNAVAILABLE"
+            ]
+          },
+          "status": {
+            "type": "integer",
+            "enum": [
+              400,
+              401,
+              403,
+              404,
+              409,
+              422,
+              429,
+              503
+            ]
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "nextAction": {
+            "type": "string",
+            "enum": [
+              "FIX_INPUT",
+              "AUTHENTICATE",
+              "ESCALATE",
+              "REVIEW_INTENT",
+              "SHOW_ALTERNATIVES",
+              "RETRY_LATER"
+            ]
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        }
+      },
+      "SuccessEnvelope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "error",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Reservation"
+          },
+          "error": {
+            "type": "null"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "ErrorEnvelope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "data",
+          "error",
+          "meta"
+        ],
+        "properties": {
+          "data": {
+            "type": "null"
+          },
+          "error": {
+            "$ref": "#/components/schemas/Error"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        }
+      }
+    }
+  }
+}
