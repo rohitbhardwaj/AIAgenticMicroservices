@@ -16,17 +16,17 @@ Build microservices that stay correct when agents plan, fan out, retry, and re-p
 
 ```mermaid
 flowchart LR
-    U[User goal] --> A[Agent runtime]
-    A --> G[Tool gateway\nIdentity · schemas · budgets]
-    G --> C[Capability API\nStable operationId · explicit outcomes]
-    C --> W[Durable workflow\nStatus · saga · reconciliation]
-    W --> I[Inventory service]
-    W --> P[Payment service]
-    I --> D[(Inventory DB + outbox)]
-    D --> R[Outbox relay]
-    R --> B[Event broker]
-    B --> N[Consumer + deduplication]
-    G -.-> O[Traces · metrics · audit · cost]
+    U["User goal"] --> A["Agent runtime"]
+    A --> G["Tool gateway<br/>Identity, schemas, budgets"]
+    G --> C["Capability API<br/>Stable operationId, explicit outcomes"]
+    C --> W["Durable workflow<br/>Status, saga, reconciliation"]
+    W --> I["Inventory service"]
+    W --> P["Payment service"]
+    I --> D[("Inventory DB + outbox")]
+    D --> R["Outbox relay"]
+    R --> B["Event broker"]
+    B --> N["Consumer + deduplication"]
+    G -.-> O["Traces, metrics, audit, cost"]
     W -.-> O
     N -.-> O
 ```
